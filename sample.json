@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "scope": "field",
+  "rev": 6,
+  "at": 1800000000000,
+  "checkpoint": {
+    "task": "Atlas field trip",
+    "next": "Collect the kit"
+  },
+  "events": [
+    {
+      "id": 1,
+      "text": "The Atlas team booked a ferry.",
+      "source": "itinerary",
+      "cues": [
+        "atlas",
+        "ferry"
+      ],
+      "claim": null,
+      "confirmed": false,
+      "retired": false,
+      "salience": 0.9,
+      "time": 1800000000000,
+      "touched": 1800000000000,
+      "rehearsals": 0,
+      "active": true,
+      "long": true
+    },
+    {
+      "id": 2,
+      "text": "The ferry arrives at North Pier.",
+      "source": "timetable",
+      "cues": [
+        "ferry",
+        "pier"
+      ],
+      "claim": null,
+      "confirmed": false,
+      "retired": false,
+      "salience": 0.5,
+      "time": 1800000000000,
+      "touched": 1800000000000,
+      "rehearsals": 0,
+      "active": true,
+      "long": true
+    },
+    {
+      "id": 3,
+      "text": "The field kit is in the locker by the pier.",
+      "source": "crew",
+      "cues": [
+        "pier",
+        "locker"
+      ],
+      "claim": null,
+      "confirmed": false,
+      "retired": false,
+      "salience": 0.5,
+      "time": 1800000000000,
+      "touched": 1800000000000,
+      "rehearsals": 0,
+      "active": true,
+      "long": true
+    },
+    {
+      "id": 4,
+      "text": "The manifest lists locker 14.",
+      "source": "manifest",
+      "cues": [],
+      "claim": [
+        "Locker",
+        "number",
+        "14"
+      ],
+      "confirmed": false,
+      "retired": false,
+      "salience": 0.5,
+      "time": 1800000000000,
+      "touched": 1800000000000,
+      "rehearsals": 0,
+      "active": true,
+      "long": true
+    },
+    {
+      "id": 5,
+      "text": "The porter confirmed the locker number.",
+      "source": "porter",
+      "cues": [],
+      "claim": [
+        "Locker",
+        "number",
+        "14"
+      ],
+      "confirmed": false,
+      "retired": false,
+      "salience": 0.5,
+      "time": 1800000000000,
+      "touched": 1800000000000,
+      "rehearsals": 0,
+      "active": true,
+      "long": true
+    },
+    {
+      "id": 6,
+      "text": "Check the weather before lunch.",
+      "source": "reminder",
+      "cues": [],
+      "claim": null,
+      "confirmed": false,
+      "retired": false,
+      "salience": 0.5,
+      "time": 1800000000000,
+      "touched": 1800000000000,
+      "rehearsals": 0,
+      "active": true,
+      "long": false
+    }
+  ],
+  "aliases": [
+    [
+      "ferry",
+      "boat"
+    ],
+    [
+      "locker",
+      "cabinet"
+    ]
+  ]
+}

@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Memory lab</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f6f1;color:#172e32;font:15px/1.5 system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:clamp(12px,3.6vw,30px)}
+h1,h2,p{margin:0}h1{font:500 30px/1.2 Georgia,serif;letter-spacing:-.7px}
+h2{font-size:16px}small,.muted{color:#556965;font-size:13px}
+header,.row,.line{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+header,.line{justify-content:space-between}
+header{margin-bottom:17px}
+.tag,dt{font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase}
+.tag{color:#226059}
+.grid{display:grid;grid-template-columns:1.15fr 1fr;gap:12px;align-items:start}
+section{background:white;border:1px solid #d9dfd9;border-radius:13px;padding:16px;min-width:0;overflow-wrap:anywhere}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);margin:16px 0;background:#153c3c;color:white;border-radius:13px;padding:14px 0}
+.stats div{padding:0 16px;border-left:1px solid #477070}
+.stats div:first-child{border:none}dt{color:#bde5d5}dd{margin:0;font:28px/1.3 Georgia,serif}
+button,input,textarea,select{border:1px solid #cad5d0;border-radius:8px;padding:9px 11px;background:white;color:inherit;font:inherit;min-width:0}
+button,select{font-size:13px;cursor:pointer;font-weight:550}
+button:hover{border-color:#15736b;background:#eef8f5}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #ecac60}
+.primary{background:#146359;color:white;border-color:#146359}
+.primary:hover{background:#114b44}
+input{width:80px;flex:1 1 110px}form{margin:12px 0}
+.chip{padding:3px 8px;font-size:12px;border-radius:20px}
+.entry{border-top:1px solid #e6eae6;padding:12px 0 3px;margin-top:10px}
+.entry p{margin:4px 0}
+.path{display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:#356861;font-size:12px}
+.path span{background:#e2f3ed;padding:2px 7px;border-radius:5px;font-weight:600}
+.fact{background:#fdf3dc;border-radius:8px;padding:10px;margin:10px 0}
+#message{min-height:26px;margin:9px 0;font-size:13px;color:#27615a}
+.gap{margin-top:12px}textarea{font:12px/1.45 monospace;display:block;width:100%;height:185px;margin-top:12px;white-space:pre}
+[hidden]{display:none!important}
+@media(max-width:590px){.grid{grid-template-columns:1fr}.stats div{padding:0 9px}dt{font-size:10px;letter-spacing:.3px}dd{font-size:24px}section{padding:13px}}
+</style></head>
+<body><main>
+<header><div><div class="tag">Memory lab</div><h1>Atlas field trip</h1></div><small id="version"></small></header>
+<div class="line"><p id="task"></p><small id="mode"></small></div>
+<dl class="stats">
+<div><dt>In focus</dt><dd id="active"></dd></div>
+<div><dt>Long term</dt><dd id="durable"></dd></div>
+<div><dt>Facts</dt><dd id="count"></dd></div>
+</dl>
+<div class="row">
+<button id="reopen">Restart agent</button><button id="advance">+30 minutes</button><button id="reset">Reset demo</button>
+</div>
+<p role="status" id="message"></p>
+<div class="grid"><section>
+<h2>Recall by association</h2>
+<form class="row" id="query"><input aria-label="Recall cue" id="cue" value="Atlas" maxlength="90" required><button class="primary">Recall</button></form>
+<div class="row"><span class="muted">Try</span><button class="chip" id="atlas">Atlas</button><button class="chip" id="boat">boat</button><button class="chip" id="cabinet">cabinet</button></div>
+<div id="results"></div></section>
+<div><section>
+<h2>Semantic memory</h2><div id="facts"></div>
+<button id="correct">Confirm locker 21</button>
+</section>
+<section class="gap">
+<h2>Short-term memory</h2>
+<div id="focus"></div>
+<button class="gap" id="practice">Rehearse reminder after 1 minute</button>
+</section></div></div>
+<section class="gap"><h2>Add an observation</h2>
+<form class="row" id="record"><input id="note" placeholder="The pier has a café." aria-label="Observation" maxlength="300" required><select aria-label="Retention" id="keep"><option value="0">Temporary</option><option value="1">Long term</option></select><button class="primary">Remember</button></form>
+<p class="muted">Use sample data. The demo saves plain text in this browser when storage is available. Reset restores the original six observations.</p></section>
+<section class="gap"><div class="line"><h2>Engine and state</h2><button id="tests">Run 21 checks</button></div>
+<div class="row gap"><button id="source">memory.mjs</button><button id="suite">test.mjs</button><button id="state">state.json</button></div>
+<div id="file" hidden><textarea readonly aria-label="File contents" id="code"></textarea>
+<div class="row gap"><button id="select">Select all</button><button id="download">Download</button><button id="close">Close</button></div></div>
+<div id="report" class="muted gap" role="status"></div></section>
+</main>
+<script>
+// memory.mjs • No dependencies. Use one scope per agent and user.
+function agentMemory(storage, scope, clock = Date.now) {
+  const minute = 60000, ttl = 30 * minute, capacity = 7
+  const requireValue = (ok, message = "Invalid memory data") => {
+    if (!ok) throw new Error(message)
+  }
+  const label = (s, max = 120) => {
+    requireValue(typeof s === "string" && s.trim() && s.length <= max)
+    return s.trim()
+  }
+  const norm = s => s.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu, " ")
+  const tokens = s => norm(s).match(/[\p{L}\p{M}\p{N}]+/gu) || []
+  const stop = new Set("a an and are as at be by did do does for from how i in is it my of on or our the to was we what when where which who with you".split(" "))
+  const uniq = a => [...new Set(a)]
+  requireValue(scope === label(scope), "Scope must be trimmed")
+  const key = "agent.memory/" + scope
+  const natural = n => Number.isSafeInteger(n) && n >= 0
+  const triple = value => {
+    requireValue(Array.isArray(value) && value.length === 3, "Expected a fact triple")
+    return Array.from(value, s => label(s))
+  }
+  const slot = e => JSON.stringify(e.claim.slice(0, 2).map(norm))
+  const groupBy = (items, keyOf) => {
+    const groups = new Map()
+    for (const item of items) {
+      const k = keyOf(item)
+      if (!groups.has(k)) groups.set(k, [])
+      groups.get(k).push(item)
+    }
+    return groups
+  }
+
+  function validate(s) {
+    requireValue(s?.version === 1 && s.scope === scope && natural(s.rev) &&
+      natural(s.at) && Array.isArray(s.events) && Array.isArray(s.aliases) &&
+      Object.hasOwn(s, "checkpoint"), "Incompatible snapshot")
+    let prev = 0
+    for (const e of s.events) {
+      requireValue(natural(e.id) && e.id > prev && e.id <= s.rev &&
+        natural(e.time) && natural(e.touched) && e.time <= e.touched &&
+        e.touched <= s.at && natural(e.rehearsals) &&
+        Number.isFinite(e.salience) && e.salience >= 0 && e.salience <= 1 &&
+        [e.long, e.active, e.confirmed, e.retired].every(b => typeof b === "boolean") &&
+        (e.long || e.active) && Array.isArray(e.cues) && e.cues.length <= 12)
+      prev = e.id
+      label(e.text, 8192)
+      label(e.source)
+      e.cues.forEach(c => label(c))
+      if (e.claim !== null) triple(e.claim)
+      requireValue((!e.confirmed || (e.claim && e.long)) && (!e.retired || e.claim))
+    }
+    const terms = new Set()
+    for (const group of s.aliases) {
+      requireValue(Array.isArray(group) && group.length >= 2)
+      for (const word of group) {
+        requireValue(tokens(label(word))[0] === norm(word) && !terms.has(norm(word)),
+          "Aliases must be disjoint groups of single words")
+        terms.add(norm(word))
+      }
+    }
+  }
+
+  // Inactive durable episodes survive. Expired temporary traces disappear.
+  function prune(s, now) {
+    const strength = e => (1 + e.salience) * 2 ** ((e.touched - now) / (5 * minute))
+    const focus = s.events.filter(e => e.active && now - e.touched < ttl)
+      .sort((a,b) => strength(b) - strength(a) || b.id - a.id).slice(0, capacity)
+    const active = new Set(focus)
+    for (const e of s.events) e.active = active.has(e)
+    s.events = s.events.filter(e => e.active || e.long)
+    return focus
+  }
+
+  async function read() {
+    const raw = await storage.get(key)
+    const s = raw === null ? {version:1, scope, rev:0, at:0, checkpoint:null,
+      events:[], aliases:[]} : JSON.parse(raw)
+    validate(s)
+    const now = Math.max(clock(), s.at)
+    requireValue(natural(now), "Invalid clock")
+    const focus = prune(s, now)
+    return {raw, s, now, focus}
+  }
+
+  // Support comes from observations with distinct source IDs, never retrievals.
+  function resolve(s, consolidate) {
+    const facts = []
+    const claims = s.events.filter(e => e.claim && !e.retired)
+    for (const group of groupBy(claims, slot).values()) {
+      const candidates = []
+      for (const evidence of groupBy(group, e => norm(e.claim[2])).values()) {
+        const sources = uniq(evidence.map(e => e.source))
+        const confirmed = evidence.some(e => e.confirmed)
+        if (!confirmed && sources.length < 2) continue
+        if (consolidate) for (const e of evidence) e.long = true
+        candidates.push({claim:evidence.at(-1).claim, sources, confirmed,
+          evidence:evidence.map(e => e.id)})
+      }
+      for (const fact of candidates) facts.push({...fact, disputed:candidates.length > 1})
+    }
+    return facts
+  }
+
+  // One compare-and-set commits a whole turn. Callers supply the revision they saw.
+  async function commit(change) {
+    const {s, raw, now} = await read()
+    requireValue(change.rev === s.rev, "Stale revision")
+    const allowed = ["rev","forget","rehearse","observe","checkpoint","aliases"]
+    requireValue(Object.keys(change).every(k => allowed.includes(k)), "Unknown operation")
+    s.rev++
+    s.at = now
+    if (Object.hasOwn(change, "aliases")) s.aliases = change.aliases
+    if (Object.hasOwn(change, "checkpoint")) {
+      // Reject values that JSON would silently discard or coerce.
+      s.checkpoint = JSON.parse(JSON.stringify(change.checkpoint, (_, v) => {
+        requireValue(!["function","undefined","symbol","bigint"].includes(typeof v) &&
+          (typeof v !== "number" || Number.isFinite(v)), "Invalid checkpoint")
+        return v
+      }))
+    }
+    if (change.forget !== undefined) {
+      requireValue(natural(change.forget) && change.forget > 0)
+      s.events = s.events.filter(e => e.id !== change.forget)
+    }
+    if (change.rehearse !== undefined) {
+      const e = s.events.find(e => e.id === change.rehearse)
+      requireValue(e, "Trace unavailable")
+      if (now - e.touched >= minute) {
+        e.rehearsals++
+        e.long = true
+        e.touched = now
+        e.active = true
+      }
+    }
+    let id = null
+    if (change.observe !== undefined) {
+      const o = change.observe
+      const salience = o.salience ?? 0.5
+      const claim = o.claim === undefined ? null : triple(o.claim)
+      const confirmed = o.confirmed ?? false
+      requireValue(typeof confirmed === "boolean" && (!confirmed || claim) &&
+        (o.keep === undefined || typeof o.keep === "boolean"))
+      const e = {id:s.rev, text:label(o.text,8192), source:label(o.source),
+        cues:uniq((o.cues ?? []).map(c => label(c))), claim, confirmed,
+        retired:false, salience, time:now, touched:now, rehearsals:0,
+        active:true, long:confirmed || salience >= 0.8 || o.keep === true}
+      if (confirmed) {
+        for (const old of s.events) {
+          if (old.claim && slot(old) === slot(e) && norm(old.claim[2]) !== norm(claim[2])) {
+            old.retired = true
+          }
+        }
+      }
+      id = e.id
+      s.events.push(e)
+    }
+    validate(s)
+    resolve(s, true)
+    prune(s, now)
+    const updated = JSON.stringify(s)
+    validate(JSON.parse(updated))
+    requireValue(await storage.cas(key, raw, updated), "Concurrent update")
+    return {rev:s.rev, id, retained:s.events.some(e => e.id === id)}
+  }
+
+  // Rebuild the graph from surviving evidence. Deletion removes learned links too.
+  function rank(s, query, now, limit) {
+    const aliases = new Map()
+    for (const group of s.aliases) {
+      for (const w of group) aliases.set(norm(w), norm(group[0]))
+    }
+    const words = text => uniq(tokens(text).filter(t => !stop.has(t) || aliases.has(t))
+      .map(t => aliases.get(t) ?? t))
+    const seeds = words(query)
+    const graph = new Map()
+    const index = new Map()
+    for (const e of s.events) {
+      const text = words(e.text)
+      const tags = words([...e.cues, ...(e.claim || [])].join(" "))
+      const nodes = (tags.length ? tags : text).slice(0, 12)
+      index.set(e.id, uniq([...text, ...tags]))
+      if (e.retired) continue
+      for (const a of nodes) {
+        if (!graph.has(a)) graph.set(a, new Map())
+        const row = graph.get(a)
+        for (const b of nodes) {
+          if (a !== b) row.set(b, (row.get(b) || 0) + 1 + Math.min(2,e.rehearsals))
+        }
+      }
+    }
+
+    // Keep the strongest path to each concept, with attenuation at every hop.
+    const activation = new Map(seeds.map(w => [w,{power:1, path:[w]}]))
+    let frontier = new Map(activation)
+    for (let hop = 0; hop < 2; hop++) {
+      const next = new Map()
+      for (const [a, signal] of frontier) {
+        const row = graph.get(a)
+        if (!row) continue
+        const total = [...row.values()].reduce((x,y) => x+y, 0)
+        for (const [b, weight] of row) {
+          const power = signal.power * 0.6 * weight / Math.sqrt(total * (weight+1))
+          if (power <= (activation.get(b)?.power ?? 0)) continue
+          const route = {power, path:[...signal.path,b]}
+          activation.set(b, route)
+          next.set(b, route)
+        }
+      }
+      frontier = next
+    }
+    function match(terms) {
+      const hits = terms.map(w => activation.get(w)).filter(Boolean)
+        .sort((a,b) => b.power-a.power)
+      if (!hits.length) return null
+      const direct = hits.filter(h => h.power === 1).length
+      return {path:hits[0].path, relevance:hits[0].power + 0.4 * direct / seeds.length}
+    }
+    const episodes = []
+    for (const e of s.events) {
+      const hit = match(index.get(e.id))
+      if (!hit) continue
+      const recency = 2 ** ((e.touched-now)/(10*minute))
+      const score = hit.relevance * (1 + 0.15*e.salience + 0.15*recency +
+        0.05*Math.min(3,e.rehearsals)) * (e.retired ? 0.25 : 1)
+      episodes.push({...e, score, path:hit.path})
+    }
+    episodes.sort((a,b) => b.score-a.score || b.id-a.id)
+    const facts = []
+    for (const f of resolve(s, false)) {
+      const hit = match(words(f.claim.join(" ")))
+      if (hit || !query.trim()) facts.push({...f, score:hit?.relevance ?? 0,
+        path:hit?.path ?? []})
+    }
+    facts.sort((a,b) => b.score-a.score || b.evidence.at(-1)-a.evidence.at(-1))
+    return {episodes:episodes.slice(0,limit), facts:facts.slice(0,limit)}
+  }
+
+  async function context(query = "", limit = 6) {
+    requireValue(typeof query === "string" && natural(limit) && limit <= 100)
+    const {s, now, focus} = await read()
+    return {rev:s.rev, checkpoint:s.checkpoint, focus,
+      longCount:s.events.filter(e => e.long).length,
+      ...rank(s, query, now, limit)}
+  }
+  return {context, commit}
+}
+
+// Web Storage adapter. Use a dedicated key space. Without Web Locks use one writer.
+function webStore(area, locks = globalThis.navigator?.locks) {
+  return {
+    get: key => area.getItem(key),
+    cas(key, before, after) {
+      const write = () => {
+        if (area.getItem(key) !== before) return false
+        area.setItem(key, after)
+        return true
+      }
+      return locks ? locks.request(key, write) : write()
+    }
+  }
+}
+
+async function verify() {
+  const results = []
+  function check(pass, name) {
+    if (!pass) throw new Error(name)
+    results.push(name)
+  }
+  async function fails(fn, reason) {
+    try { await fn() } catch (e) { return e.message.includes(reason) }
+    return false
+  }
+
+  const data = new Map()
+  const area = {getItem:k => data.get(k) ?? null, setItem:(k,v) => data.set(k,v)}
+  const disk = webStore(area, null)
+  let t = 100000
+  const open = (id = "field") => agentMemory(disk, id, () => t)
+  const note = (text, cues, keep = true) => ({text, cues, source:"log", keep})
+  let m = open()
+  await m.commit({rev:0, checkpoint:{task:"survey", next:"collect kit"},
+    aliases:[["ferry","boat"]], observe:note("Atlas boards at noon",["atlas","ferry"])})
+  await m.commit({rev:1, observe:note("Ferry lands by the pier",["ferry","pier"])})
+  await m.commit({rev:2, observe:note("Locker holds the field kit",["pier","locker"])})
+  await m.commit({rev:3, observe:note("Borrow pencil",[],false)})
+  m = open()
+  const a = await m.context("atlas")
+  check(a.focus.length === 4 && a.checkpoint.next === "collect kit", "resume focus and task")
+  check(a.episodes[0].id === 1 && a.episodes[2].path.join("/") === "atlas/ferry/pier",
+    "two hops without shared words")
+  check((await m.context("boat")).episodes.some(e => e.id === 2 && e.path.length === 1),
+    "stored alias")
+  check(!(await m.context("mars")).episodes.length, "unrelated cue")
+  check((await open("other").context("atlas")).rev === 0, "scope isolation")
+  const before = data.get("agent.memory/field")
+  for (let i=0; i<15; i++) await m.context("pencil")
+  check(data.get("agent.memory/field") === before, "passive retrieval leaves state intact")
+  t += 1800000
+  const b = await open().context("pencil")
+  check(!b.focus.length && !b.episodes.length && b.longCount === 3, "expiry while offline")
+  await m.commit({rev:b.rev,forget:2})
+  check((await open().context("atlas")).episodes.length === 1, "delete learned bridge")
+  check(await fails(() => m.commit({rev:4}), "Stale"), "stale checkpoint rejected")
+  m = open("buffer")
+  for (let i=0; i<8; i++) {
+    await m.commit({rev:i, observe:note("sound " + i, [], false)})
+  }
+  const c = await m.context("sound",10)
+  check(c.focus.length === 7 && c.episodes.every(e => e.id !== 1), "capacity and eviction")
+  await m.commit({rev:8, rehearse:8})
+  check(!(await m.context()).longCount, "spacing gate")
+  t += 60000
+  await m.commit({rev:9, rehearse:8})
+  await m.commit({rev:10, observe:{text:"Deadline",source:"log",salience:0.9}})
+  t += 3600000
+  check((await open("buffer").context()).longCount === 2, "rehearsal and salience")
+
+  m = open("knowledge")
+  const claim = (source, value, confirmed = false) => ({
+    text:"Preference from " + source, source, claim:["Mira","seat",value], confirmed})
+  await m.commit({rev:0,observe:claim("A","aisle")})
+  await m.commit({rev:1,observe:claim("A","aisle")})
+  check(!(await m.context()).facts.length, "one source cannot corroborate itself")
+  await m.commit({rev:2,observe:claim("B","Aisle")})
+  t += 3600000
+  const d = await open("knowledge").context("Mira")
+  check(d.facts.length === 1 && d.facts[0].sources.length === 2 &&
+    d.facts[0].evidence.length === 3 && d.longCount === 3, "semantic consolidation")
+  await m.commit({rev:3,observe:claim("C","window")})
+  await m.commit({rev:4,observe:claim("D","window")})
+  const conflicts = (await m.context()).facts
+  check(conflicts.length === 2 && conflicts.every(f => f.disputed), "flag conflicting facts")
+  await m.commit({rev:5,observe:claim("user","middle",true)})
+  const fixed = await open("knowledge").context("seat")
+  check(fixed.facts.length === 1 && fixed.facts[0].claim[2] === "middle"
+    && fixed.episodes.filter(e => e.retired).length === 5, "correction with history")
+  await m.commit({rev:6,forget:6})
+  check(!(await m.context()).facts.length, "no resurrection of superseded claims")
+
+  const conflict = await Promise.allSettled([m.commit({rev:7,checkpoint:1}),
+    m.commit({rev:7,checkpoint:2})])
+  check(conflict.filter(r => r.status === "fulfilled").length === 1 &&
+    (await m.context()).rev === 8, "single winner on concurrent commit")
+  const broken = agentMemory({...disk,cas:() => {throw Error("out of space")}},
+    "knowledge", () => t)
+  check(await fails(() => broken.commit({rev:8, checkpoint:42, observe:claim("X","bad",true)}),
+    "out of space") && (await m.context()).checkpoint !== 42 &&
+    !(await m.context()).facts.length, "failed write preserves whole turn")
+  check(await fails(() => m.commit({rev:8,aliases:[["x","x"]]}), "Aliases") &&
+    (await m.context()).rev === 8, "reject malformed aliases")
+  data.set("agent.memory/knowledge", '{"version":22}')
+  check(await fails(() => m.context(), "Incompatible"), "refuse incompatible snapshot")
+  return results
+}
+
+
+const source = "// memory.mjs • No dependencies. Use one scope per agent and user.\nexport function agentMemory(storage, scope, clock = Date.now) {\n  const minute = 60000, ttl = 30 * minute, capacity = 7\n  const requireValue = (ok, message = \"Invalid memory data\") => {\n    if (!ok) throw new Error(message)\n  }\n  const label = (s, max = 120) => {\n    requireValue(typeof s === \"string\" && s.trim() && s.length <= max)\n    return s.trim()\n  }\n  const norm = s => s.normalize(\"NFKC\").toLowerCase().trim().replace(/\\s+/gu, \" \")\n  const tokens = s => norm(s).match(/[\\p{L}\\p{M}\\p{N}]+/gu) || []\n  const stop = new Set(\"a an and are as at be by did do does for from how i in is it my of on or our the to was we what when where which who with you\".split(\" \"))\n  const uniq = a => [...new Set(a)]\n  requireValue(scope === label(scope), \"Scope must be trimmed\")\n  const key = \"agent.memory/\" + scope\n  const natural = n => Number.isSafeInteger(n) && n >= 0\n  const triple = value => {\n    requireValue(Array.isArray(value) && value.length === 3, \"Expected a fact triple\")\n    return Array.from(value, s => label(s))\n  }\n  const slot = e => JSON.stringify(e.claim.slice(0, 2).map(norm))\n  const groupBy = (items, keyOf) => {\n    const groups = new Map()\n    for (const item of items) {\n      const k = keyOf(item)\n      if (!groups.has(k)) groups.set(k, [])\n      groups.get(k).push(item)\n    }\n    return groups\n  }\n\n  function validate(s) {\n    requireValue(s?.version === 1 && s.scope === scope && natural(s.rev) &&\n      natural(s.at) && Array.isArray(s.events) && Array.isArray(s.aliases) &&\n      Object.hasOwn(s, \"checkpoint\"), \"Incompatible snapshot\")\n    let prev = 0\n    for (const e of s.events) {\n      requireValue(natural(e.id) && e.id > prev && e.id <= s.rev &&\n        natural(e.time) && natural(e.touched) && e.time <= e.touched &&\n        e.touched <= s.at && natural(e.rehearsals) &&\n        Number.isFinite(e.salience) && e.salience >= 0 && e.salience <= 1 &&\n        [e.long, e.active, e.confirmed, e.retired].every(b => typeof b === \"boolean\") &&\n        (e.long || e.active) && Array.isArray(e.cues) && e.cues.length <= 12)\n      prev = e.id\n      label(e.text, 8192)\n      label(e.source)\n      e.cues.forEach(c => label(c))\n      if (e.claim !== null) triple(e.claim)\n      requireValue((!e.confirmed || (e.claim && e.long)) && (!e.retired || e.claim))\n    }\n    const terms = new Set()\n    for (const group of s.aliases) {\n      requireValue(Array.isArray(group) && group.length >= 2)\n      for (const word of group) {\n        requireValue(tokens(label(word))[0] === norm(word) && !terms.has(norm(word)),\n          \"Aliases must be disjoint groups of single words\")\n        terms.add(norm(word))\n      }\n    }\n  }\n\n  // Inactive durable episodes survive. Expired temporary traces disappear.\n  function prune(s, now) {\n    const strength = e => (1 + e.salience) * 2 ** ((e.touched - now) / (5 * minute))\n    const focus = s.events.filter(e => e.active && now - e.touched < ttl)\n      .sort((a,b) => strength(b) - strength(a) || b.id - a.id).slice(0, capacity)\n    const active = new Set(focus)\n    for (const e of s.events) e.active = active.has(e)\n    s.events = s.events.filter(e => e.active || e.long)\n    return focus\n  }\n\n  async function read() {\n    const raw = await storage.get(key)\n    const s = raw === null ? {version:1, scope, rev:0, at:0, checkpoint:null,\n      events:[], aliases:[]} : JSON.parse(raw)\n    validate(s)\n    const now = Math.max(clock(), s.at)\n    requireValue(natural(now), \"Invalid clock\")\n    const focus = prune(s, now)\n    return {raw, s, now, focus}\n  }\n\n  // Support comes from observations with distinct source IDs, never retrievals.\n  function resolve(s, consolidate) {\n    const facts = []\n    const claims = s.events.filter(e => e.claim && !e.retired)\n    for (const group of groupBy(claims, slot).values()) {\n      const candidates = []\n      for (const evidence of groupBy(group, e => norm(e.claim[2])).values()) {\n        const sources = uniq(evidence.map(e => e.source))\n        const confirmed = evidence.some(e => e.confirmed)\n        if (!confirmed && sources.length < 2) continue\n        if (consolidate) for (const e of evidence) e.long = true\n        candidates.push({claim:evidence.at(-1).claim, sources, confirmed,\n          evidence:evidence.map(e => e.id)})\n      }\n      for (const fact of candidates) facts.push({...fact, disputed:candidates.length > 1})\n    }\n    return facts\n  }\n\n  // One compare-and-set commits a whole turn. Callers supply the revision they saw.\n  async function commit(change) {\n    const {s, raw, now} = await read()\n    requireValue(change.rev === s.rev, \"Stale revision\")\n    const allowed = [\"rev\",\"forget\",\"rehearse\",\"observe\",\"checkpoint\",\"aliases\"]\n    requireValue(Object.keys(change).every(k => allowed.includes(k)), \"Unknown operation\")\n    s.rev++\n    s.at = now\n    if (Object.hasOwn(change, \"aliases\")) s.aliases = change.aliases\n    if (Object.hasOwn(change, \"checkpoint\")) {\n      // Reject values that JSON would silently discard or coerce.\n      s.checkpoint = JSON.parse(JSON.stringify(change.checkpoint, (_, v) => {\n        requireValue(![\"function\",\"undefined\",\"symbol\",\"bigint\"].includes(typeof v) &&\n          (typeof v !== \"number\" || Number.isFinite(v)), \"Invalid checkpoint\")\n        return v\n      }))\n    }\n    if (change.forget !== undefined) {\n      requireValue(natural(change.forget) && change.forget > 0)\n      s.events = s.events.filter(e => e.id !== change.forget)\n    }\n    if (change.rehearse !== undefined) {\n      const e = s.events.find(e => e.id === change.rehearse)\n      requireValue(e, \"Trace unavailable\")\n      if (now - e.touched >= minute) {\n        e.rehearsals++\n        e.long = true\n        e.touched = now\n        e.active = true\n      }\n    }\n    let id = null\n    if (change.observe !== undefined) {\n      const o = change.observe\n      const salience = o.salience ?? 0.5\n      const claim = o.claim === undefined ? null : triple(o.claim)\n      const confirmed = o.confirmed ?? false\n      requireValue(typeof confirmed === \"boolean\" && (!confirmed || claim) &&\n        (o.keep === undefined || typeof o.keep === \"boolean\"))\n      const e = {id:s.rev, text:label(o.text,8192), source:label(o.source),\n        cues:uniq((o.cues ?? []).map(c => label(c))), claim, confirmed,\n        retired:false, salience, time:now, touched:now, rehearsals:0,\n        active:true, long:confirmed || salience >= 0.8 || o.keep === true}\n      if (confirmed) {\n        for (const old of s.events) {\n          if (old.claim && slot(old) === slot(e) && norm(old.claim[2]) !== norm(claim[2])) {\n            old.retired = true\n          }\n        }\n      }\n      id = e.id\n      s.events.push(e)\n    }\n    validate(s)\n    resolve(s, true)\n    prune(s, now)\n    const updated = JSON.stringify(s)\n    validate(JSON.parse(updated))\n    requireValue(await storage.cas(key, raw, updated), \"Concurrent update\")\n    return {rev:s.rev, id, retained:s.events.some(e => e.id === id)}\n  }\n\n  // Rebuild the graph from surviving evidence. Deletion removes learned links too.\n  function rank(s, query, now, limit) {\n    const aliases = new Map()\n    for (const group of s.aliases) {\n      for (const w of group) aliases.set(norm(w), norm(group[0]))\n    }\n    const words = text => uniq(tokens(text).filter(t => !stop.has(t) || aliases.has(t))\n      .map(t => aliases.get(t) ?? t))\n    const seeds = words(query)\n    const graph = new Map()\n    const index = new Map()\n    for (const e of s.events) {\n      const text = words(e.text)\n      const tags = words([...e.cues, ...(e.claim || [])].join(\" \"))\n      const nodes = (tags.length ? tags : text).slice(0, 12)\n      index.set(e.id, uniq([...text, ...tags]))\n      if (e.retired) continue\n      for (const a of nodes) {\n        if (!graph.has(a)) graph.set(a, new Map())\n        const row = graph.get(a)\n        for (const b of nodes) {\n          if (a !== b) row.set(b, (row.get(b) || 0) + 1 + Math.min(2,e.rehearsals))\n        }\n      }\n    }\n\n    // Keep the strongest path to each concept, with attenuation at every hop.\n    const activation = new Map(seeds.map(w => [w,{power:1, path:[w]}]))\n    let frontier = new Map(activation)\n    for (let hop = 0; hop < 2; hop++) {\n      const next = new Map()\n      for (const [a, signal] of frontier) {\n        const row = graph.get(a)\n        if (!row) continue\n        const total = [...row.values()].reduce((x,y) => x+y, 0)\n        for (const [b, weight] of row) {\n          const power = signal.power * 0.6 * weight / Math.sqrt(total * (weight+1))\n          if (power <= (activation.get(b)?.power ?? 0)) continue\n          const route = {power, path:[...signal.path,b]}\n          activation.set(b, route)\n          next.set(b, route)\n        }\n      }\n      frontier = next\n    }\n    function match(terms) {\n      const hits = terms.map(w => activation.get(w)).filter(Boolean)\n        .sort((a,b) => b.power-a.power)\n      if (!hits.length) return null\n      const direct = hits.filter(h => h.power === 1).length\n      return {path:hits[0].path, relevance:hits[0].power + 0.4 * direct / seeds.length}\n    }\n    const episodes = []\n    for (const e of s.events) {\n      const hit = match(index.get(e.id))\n      if (!hit) continue\n      const recency = 2 ** ((e.touched-now)/(10*minute))\n      const score = hit.relevance * (1 + 0.15*e.salience + 0.15*recency +\n        0.05*Math.min(3,e.rehearsals)) * (e.retired ? 0.25 : 1)\n      episodes.push({...e, score, path:hit.path})\n    }\n    episodes.sort((a,b) => b.score-a.score || b.id-a.id)\n    const facts = []\n    for (const f of resolve(s, false)) {\n      const hit = match(words(f.claim.join(\" \")))\n      if (hit || !query.trim()) facts.push({...f, score:hit?.relevance ?? 0,\n        path:hit?.path ?? []})\n    }\n    facts.sort((a,b) => b.score-a.score || b.evidence.at(-1)-a.evidence.at(-1))\n    return {episodes:episodes.slice(0,limit), facts:facts.slice(0,limit)}\n  }\n\n  async function context(query = \"\", limit = 6) {\n    requireValue(typeof query === \"string\" && natural(limit) && limit <= 100)\n    const {s, now, focus} = await read()\n    return {rev:s.rev, checkpoint:s.checkpoint, focus,\n      longCount:s.events.filter(e => e.long).length,\n      ...rank(s, query, now, limit)}\n  }\n  return {context, commit}\n}\n\n// Web Storage adapter. Use a dedicated key space. Without Web Locks use one writer.\nexport function webStore(area, locks = globalThis.navigator?.locks) {\n  return {\n    get: key => area.getItem(key),\n    cas(key, before, after) {\n      const write = () => {\n        if (area.getItem(key) !== before) return false\n        area.setItem(key, after)\n        return true\n      }\n      return locks ? locks.request(key, write) : write()\n    }\n  }\n}\n"
+const suite = "import { agentMemory, webStore } from \"./memory.mjs\"\n\nexport async function verify() {\n  const results = []\n  function check(pass, name) {\n    if (!pass) throw new Error(name)\n    results.push(name)\n  }\n  async function fails(fn, reason) {\n    try { await fn() } catch (e) { return e.message.includes(reason) }\n    return false\n  }\n\n  const data = new Map()\n  const area = {getItem:k => data.get(k) ?? null, setItem:(k,v) => data.set(k,v)}\n  const disk = webStore(area, null)\n  let t = 100000\n  const open = (id = \"field\") => agentMemory(disk, id, () => t)\n  const note = (text, cues, keep = true) => ({text, cues, source:\"log\", keep})\n  let m = open()\n  await m.commit({rev:0, checkpoint:{task:\"survey\", next:\"collect kit\"},\n    aliases:[[\"ferry\",\"boat\"]], observe:note(\"Atlas boards at noon\",[\"atlas\",\"ferry\"])})\n  await m.commit({rev:1, observe:note(\"Ferry lands by the pier\",[\"ferry\",\"pier\"])})\n  await m.commit({rev:2, observe:note(\"Locker holds the field kit\",[\"pier\",\"locker\"])})\n  await m.commit({rev:3, observe:note(\"Borrow pencil\",[],false)})\n  m = open()\n  const a = await m.context(\"atlas\")\n  check(a.focus.length === 4 && a.checkpoint.next === \"collect kit\", \"resume focus and task\")\n  check(a.episodes[0].id === 1 && a.episodes[2].path.join(\"/\") === \"atlas/ferry/pier\",\n    \"two hops without shared words\")\n  check((await m.context(\"boat\")).episodes.some(e => e.id === 2 && e.path.length === 1),\n    \"stored alias\")\n  check(!(await m.context(\"mars\")).episodes.length, \"unrelated cue\")\n  check((await open(\"other\").context(\"atlas\")).rev === 0, \"scope isolation\")\n  const before = data.get(\"agent.memory/field\")\n  for (let i=0; i<15; i++) await m.context(\"pencil\")\n  check(data.get(\"agent.memory/field\") === before, \"passive retrieval leaves state intact\")\n  t += 1800000\n  const b = await open().context(\"pencil\")\n  check(!b.focus.length && !b.episodes.length && b.longCount === 3, \"expiry while offline\")\n  await m.commit({rev:b.rev,forget:2})\n  check((await open().context(\"atlas\")).episodes.length === 1, \"delete learned bridge\")\n  check(await fails(() => m.commit({rev:4}), \"Stale\"), \"stale checkpoint rejected\")\n  m = open(\"buffer\")\n  for (let i=0; i<8; i++) {\n    await m.commit({rev:i, observe:note(\"sound \" + i, [], false)})\n  }\n  const c = await m.context(\"sound\",10)\n  check(c.focus.length === 7 && c.episodes.every(e => e.id !== 1), \"capacity and eviction\")\n  await m.commit({rev:8, rehearse:8})\n  check(!(await m.context()).longCount, \"spacing gate\")\n  t += 60000\n  await m.commit({rev:9, rehearse:8})\n  await m.commit({rev:10, observe:{text:\"Deadline\",source:\"log\",salience:0.9}})\n  t += 3600000\n  check((await open(\"buffer\").context()).longCount === 2, \"rehearsal and salience\")\n\n  m = open(\"knowledge\")\n  const claim = (source, value, confirmed = false) => ({\n    text:\"Preference from \" + source, source, claim:[\"Mira\",\"seat\",value], confirmed})\n  await m.commit({rev:0,observe:claim(\"A\",\"aisle\")})\n  await m.commit({rev:1,observe:claim(\"A\",\"aisle\")})\n  check(!(await m.context()).facts.length, \"one source cannot corroborate itself\")\n  await m.commit({rev:2,observe:claim(\"B\",\"Aisle\")})\n  t += 3600000\n  const d = await open(\"knowledge\").context(\"Mira\")\n  check(d.facts.length === 1 && d.facts[0].sources.length === 2 &&\n    d.facts[0].evidence.length === 3 && d.longCount === 3, \"semantic consolidation\")\n  await m.commit({rev:3,observe:claim(\"C\",\"window\")})\n  await m.commit({rev:4,observe:claim(\"D\",\"window\")})\n  const conflicts = (await m.context()).facts\n  check(conflicts.length === 2 && conflicts.every(f => f.disputed), \"flag conflicting facts\")\n  await m.commit({rev:5,observe:claim(\"user\",\"middle\",true)})\n  const fixed = await open(\"knowledge\").context(\"seat\")\n  check(fixed.facts.length === 1 && fixed.facts[0].claim[2] === \"middle\"\n    && fixed.episodes.filter(e => e.retired).length === 5, \"correction with history\")\n  await m.commit({rev:6,forget:6})\n  check(!(await m.context()).facts.length, \"no resurrection of superseded claims\")\n\n  const conflict = await Promise.allSettled([m.commit({rev:7,checkpoint:1}),\n    m.commit({rev:7,checkpoint:2})])\n  check(conflict.filter(r => r.status === \"fulfilled\").length === 1 &&\n    (await m.context()).rev === 8, \"single winner on concurrent commit\")\n  const broken = agentMemory({...disk,cas:() => {throw Error(\"out of space\")}},\n    \"knowledge\", () => t)\n  check(await fails(() => broken.commit({rev:8, checkpoint:42, observe:claim(\"X\",\"bad\",true)}),\n    \"out of space\") && (await m.context()).checkpoint !== 42 &&\n    !(await m.context()).facts.length, \"failed write preserves whole turn\")\n  check(await fails(() => m.commit({rev:8,aliases:[[\"x\",\"x\"]]}), \"Aliases\") &&\n    (await m.context()).rev === 8, \"reject malformed aliases\")\n  data.set(\"agent.memory/knowledge\", '{\"version\":22}')\n  check(await fails(() => m.context(), \"Incompatible\"), \"refuse incompatible snapshot\")\n  return results\n}\n\nconsole.log(await verify())\n"
+const sample = "{\"version\":1,\"scope\":\"field\",\"rev\":6,\"at\":1800000000000,\"checkpoint\":{\"task\":\"Atlas field trip\",\"next\":\"Collect the kit\"},\"events\":[{\"id\":1,\"text\":\"The Atlas team booked a ferry.\",\"source\":\"itinerary\",\"cues\":[\"atlas\",\"ferry\"],\"claim\":null,\"confirmed\":false,\"retired\":false,\"salience\":0.9,\"time\":1800000000000,\"touched\":1800000000000,\"rehearsals\":0,\"active\":true,\"long\":true},{\"id\":2,\"text\":\"The ferry arrives at North Pier.\",\"source\":\"timetable\",\"cues\":[\"ferry\",\"pier\"],\"claim\":null,\"confirmed\":false,\"retired\":false,\"salience\":0.5,\"time\":1800000000000,\"touched\":1800000000000,\"rehearsals\":0,\"active\":true,\"long\":true},{\"id\":3,\"text\":\"The field kit is in the locker by the pier.\",\"source\":\"crew\",\"cues\":[\"pier\",\"locker\"],\"claim\":null,\"confirmed\":false,\"retired\":false,\"salience\":0.5,\"time\":1800000000000,\"touched\":1800000000000,\"rehearsals\":0,\"active\":true,\"long\":true},{\"id\":4,\"text\":\"The manifest lists locker 14.\",\"source\":\"manifest\",\"cues\":[],\"claim\":[\"Locker\",\"number\",\"14\"],\"confirmed\":false,\"retired\":false,\"salience\":0.5,\"time\":1800000000000,\"touched\":1800000000000,\"rehearsals\":0,\"active\":true,\"long\":true},{\"id\":5,\"text\":\"The porter confirmed the locker number.\",\"source\":\"porter\",\"cues\":[],\"claim\":[\"Locker\",\"number\",\"14\"],\"confirmed\":false,\"retired\":false,\"salience\":0.5,\"time\":1800000000000,\"touched\":1800000000000,\"rehearsals\":0,\"active\":true,\"long\":true},{\"id\":6,\"text\":\"Check the weather before lunch.\",\"source\":\"reminder\",\"cues\":[],\"claim\":null,\"confirmed\":false,\"retired\":false,\"salience\":0.5,\"time\":1800000000000,\"touched\":1800000000000,\"rehearsals\":0,\"active\":true,\"long\":false}],\"aliases\":[[\"ferry\",\"boat\"],[\"locker\",\"cabinet\"]]}"
+const get = id => document.getElementById(id)
+const put = (id, value) => { get(id).textContent = value }
+const element = (tag, value, cls) => {
+  const el = document.createElement(tag)
+  el.textContent = value
+  if (cls) el.className = cls
+  return el
+}
+const key = "atlas-memory-demo-v1"
+let saved = false, area
+const scratch = new Map()
+const temp = {getItem:k => scratch.get(k) ?? null,setItem:(k,v) => scratch.set(k,v)}
+try {
+  area = globalThis.localStorage
+  const probe = key + "-probe"
+  area.setItem(probe,"1")
+  area.removeItem(probe)
+  saved = true
+} catch { area = temp }
+const db = webStore(area)
+const storageKey = "agent.memory/" + key
+let time = 1800000000000, m, rev, busy = false, filename
+const open = () => agentMemory(db,key,()=>time)
+function restart(reset = false) {
+  if (reset || area.getItem(storageKey) === null) {
+    const initial = JSON.parse(sample)
+    initial.scope = key
+    area.setItem(storageKey, JSON.stringify(initial))
+  }
+  time = JSON.parse(area.getItem(storageKey)).at
+  m = open()
+}
+async function render() {
+  const q = get("cue").value.trim()
+  const c = await m.context(q)
+  const all = await m.context()
+  rev = c.rev
+  put("task","Next · " + c.checkpoint.next)
+  put("version","Revision " + rev + "  /  +" + Math.round((time-1800000000000)/60000) + " min")
+  put("mode",saved ? "Browser storage" : "Session only · export to keep")
+  put("active",c.focus.length + " / 7")
+  put("durable",c.longCount)
+  put("count",all.facts.length)
+  put("results", c.episodes.length ? "" : "No matching episodes.")
+  for (const e of c.episodes) {
+    const box = element("div","","entry")
+    const trail = element("div","","path")
+    e.path.forEach((w,i) => {
+      if (i) trail.append(element("b","→"))
+      trail.append(element("span",w))
+    })
+    box.append(trail,element("p",e.text),element("small",
+      (e.retired ? "Superseded" : e.long ? "Long term" : "Temporary") + " · " + e.source))
+    get("results").append(box)
+  }
+  put("facts","")
+  for (const fact of all.facts) {
+    const box = element("div","","fact")
+    box.append(element("strong",fact.claim.join(" ")),
+      element("p",(fact.confirmed ? "Confirmed by " : "Supported by ") + fact.sources.join(" + "),"muted"))
+    get("facts").append(box)
+  }
+  get("correct").hidden = all.facts.some(f => f.confirmed)
+  put("focus",c.focus.length ? "" : "No active observations. Try recalling Atlas.")
+  for (const e of c.focus) {
+    const row = element("div",e.text,"entry")
+    row.append(element("p",e.retired ? "Superseded" : e.long ? "Also in long-term memory" : "Temporary","muted"))
+    get("focus").append(row)
+  }
+  get("practice").hidden = !c.focus.some(e => e.id === 6 && !e.long)
+}
+async function act(handler) {
+  if (busy) return
+  busy = true
+  try {
+    const message = await handler()
+    await render()
+    put("message",message)
+  } catch (e) {
+    put("message",e.message + " · Restart or reset the demo.")
+  } finally { busy = false }
+}
+function bind(id,handler,kind = "click") {
+  get(id).addEventListener(kind,e => {
+    e.preventDefault()
+    return act(handler)
+  })
+}
+bind("query",() => "The green labels show the strongest path to each episode.","submit")
+for (const id of ["atlas","boat","cabinet"]) bind(id,() => {
+  get("cue").value = id
+  return id === "atlas" ? "Follow Atlas through ferry and pier to the field kit." :
+    id === "boat" ? "Boat is an alias for ferry." : "Cabinet is an alias for locker."
+})
+bind("reopen",() => {
+  restart()
+  return "A fresh agent loaded the last committed state."
+})
+bind("advance",async () => {
+  time += 1800000
+  await m.commit({rev})
+  return "Focus expired. Long-term memories and the task remain."
+})
+bind("practice",async () => {
+  time += 60000
+  await m.commit({rev,rehearse:6})
+  return "The weather reminder now survives expiry. Try +30 minutes."
+})
+bind("correct",async () => {
+  await m.commit({rev,observe:{text:"The team moved the kit to locker 21.",
+    source:"team",claim:["Locker","number","21"],confirmed:true}})
+  get("cue").value = "locker"
+  return "Locker 21 is current. Earlier reports remain visible as history."
+})
+bind("reset",() => {
+  restart(true)
+  get("cue").value = "Atlas"
+  return "Restored six sample observations."
+})
+bind("record",async () => {
+  const text = get("note").value.trim()
+  const result = await m.commit({rev,observe:{text,source:"demo",keep:get("keep").value === "1"}})
+  get("cue").value = text
+  get("note").value = ""
+  return result.retained ? "Observation saved." : "Observation fell outside the focus limit."
+},"submit")
+function show(name,content) {
+  filename = name
+  get("code").value = content
+  get("file").hidden = false
+  put("report","Copy the text if your viewer blocks downloads.")
+}
+get("source").onclick = () => show("memory.mjs",source)
+get("suite").onclick = () => show("test.mjs",suite)
+get("state").onclick = () => show("state.json",JSON.stringify(JSON.parse(area.getItem(storageKey)),null,2))
+get("close").onclick = () => { get("file").hidden = true }
+get("select").onclick = () => get("code").select()
+get("download").onclick = () => {
+  const a = document.createElement("a")
+  a.href = URL.createObjectURL(new Blob([get("code").value],{type:"text/plain"}))
+  a.download = filename
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href),2000)
+}
+get("tests").onclick = async () => {
+  try {
+    const results = await verify()
+    put("report",results.length + " checks passed · " + results.join(" · "))
+  } catch(e) { put("report","Failed · " + e.message) }
+}
+const ready = act(() => {
+  restart()
+  return "Follow Atlas through ferry and pier to the field kit."
+})
+</script></body></html>
